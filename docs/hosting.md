@@ -1,8 +1,8 @@
 # Hosting your endpoints
 
-Your AL projects fetch their rules from URLs. This page explains where those URLs come from: the Publish workflow puts your endpoints, the skeletons, `rulebook.json`, the catalog and the dashboard site (or a plain index page) on GitHub Pages and then checks that every URL serves what you committed.
+Your AL projects fetch their rules from URLs. This page explains where those URLs come from: the Publish workflow puts your endpoints, the skeletons, `rulebook.json`, the catalog and the dashboard site (or a plain index page) on GitHub Pages, or pushes them to a separate public repository, and then checks that every URL serves what you committed.
 
-> **Status:** written 2026-10-06 with the Publish work package of the engine ([WP05, #7](https://github.com/ALCops/rulebook-engine/issues/7)). GitHub Pages is the only host available in version 1. The contributor reference, with the preflight messages and the live test run, is the engine's [publish-targets.md](https://github.com/ALCops/rulebook-engine/blob/v1/docs/reference/publish-targets.md).
+> **Status:** written 2026-10-06 with the Publish work package of the engine ([WP05, #7](https://github.com/ALCops/rulebook-engine/issues/7)). GitHub Pages is the default host; a separate public repository (`dist-repo`, section 4) was added with [rulebook-engine#55](https://github.com/ALCops/rulebook-engine/issues/55). The contributor reference, with the preflight messages and the live test run, is the engine's [publish-targets.md](https://github.com/ALCops/rulebook-engine/blob/v1/docs/reference/publish-targets.md).
 
 ## Contents
 
@@ -22,9 +22,23 @@ Your AL projects fetch their rules from URLs. This page explains where those URL
 | `<baseUrl>/rulesets/<level>.ruleset.json` and `<baseUrl>/rulesets/<level>.<stage>.ruleset.json` | The endpoints, exactly as committed in `rulesets/`. The `default` stage has no suffix. |
 | `<baseUrl>/skeletons/<level>.<stage>.ruleset.json` | The skeletons, with your `baseUrl` filled in. The copies in your repository keep the placeholder `{BASEURL}`. |
 
-Nothing else is published as a file: not your level and stage files, `overrides.json`, the quarantine files or the settings. Their content shows up only where the dashboard and `rulebook.json` describe it: the entries and justifications of the level and stage files, the overrides and the quarantine ids, and the justification text of overrides and quarantine entries only with `site.includeJustifications` set to `true` ([dashboard.md](dashboard.md) section 4). A level or stage you remove from the settings disappears from the site on the next run.
+Nothing else is published as a file: not your level and stage files, `overrides.json`, the quarantine files or the settings. Their content shows up only where the dashboard and `rulebook.json` describe it: the entries and justifications of the level and stage files, the overrides and the quarantine ids, and the justification text of overrides and quarantine entries only with `site.includeJustifications` set to `true` ([dashboard.md](dashboard.md) section 4) or, in the endpoint files, with `endpoints.includeJustifications` (below). A level or stage you remove from the settings disappears from the site on the next run.
 
 Publish never changes your repository. It publishes what is committed, and it stops when `rulesets/` is out of date instead of regenerating it. Endpoints only change through a pull request, where the Validate workflow shows the effective change per endpoint.
+
+### Justifications in the endpoints
+
+An endpoint lists the id and the action of each rule. To read there why a rule has its action, turn this on in `.github/Rulebook-Settings.json` (add the key if your settings are from before it existed):
+
+```json
+"endpoints": { "includeJustifications": true }
+```
+
+Each rule then also carries the `justification` of the entry that decided it: your override, the stage or level file, or the quarantine entry. A rule whose entry has no justification gets none, and neither does a rule that the `twins` setting turned off. The compiler ignores the text. It is off by default because the files grow (the largest shipped endpoint from 19 to 83 KB) and the dashboard already shows the justifications of the level and stage files.
+
+- **The text becomes public.** Anyone can read the endpoints, so the justifications of your overrides and quarantine entries (ticket numbers, customer names) are public too, even with `site.includeJustifications` set to `false`.
+- **Regenerate in the same pull request.** Changing the setting leaves `rulesets/` out of date, and Validate fails with C12 until it is regenerated: take the branch route of [levels.md](levels.md) section 3.
+- **A new justification is a change to publish.** With the setting on, a new text changes the endpoints where its entry decides the rule and the endpoint lists it, and Publish then runs by itself after the merge. An endpoint does not list a rule whose action is the analyzer default ([overrides.md](overrides.md) section 5), so a new text for such a rule changes no endpoint. The Change Rule and Apply Rulebook Change workflows regenerate the endpoints in their pull request. After an edit by hand of `overrides.json`, a quarantine file, or a level or stage file, regenerate the endpoints yourself in the same pull request (`Update-RulebookEndpoints`, or the branch route above); until then Validate fails with C12. The effective diff stays empty, because no action changes.
 
 ## 2. GitHub Pages
 
@@ -72,19 +86,35 @@ Publish checks before it deploys and after it deploys. Its message says what to 
 | Warning: `The Pages site is served at ..., but baseUrl is ...` | `baseUrl` is set to another address than the one GitHub serves the site at, for example after a custom domain was added. | Set `baseUrl` to that address, or empty it so Publish takes it from GitHub. |
 | `GitHub Pages is not enabled for this repository` | Step 1 was not done, or the plan or the organization does not allow Pages here, or the workflow lost `pages: write`. | Step 1. On GitHub Free, also check that the repository is public and that Pages creation is allowed. If Pages is already on, check that the Publish workflow still grants `pages: write`. |
 | `The GitHub Pages site of this repository builds from a branch` | The Pages source is a branch, not GitHub Actions. | Settings > Pages > Source: **GitHub Actions**. |
-| `The plan of this account does not support GitHub Pages for a private repository` | A private repository on GitHub Free. | Make the repository public or upgrade the plan. |
+| `The plan of this account does not support GitHub Pages for a private repository` | A private repository on GitHub Free. | Make the repository public, upgrade the plan, or publish to a separate public repository with `publish.target` `dist-repo` (section 4). |
 | `An organization administrator has disabled Pages creation` | The organization policy forbids new Pages sites. | Ask an organization owner to allow Pages creation (Public). |
 | `The committed endpoints do not match their inputs` | `rulesets/` is out of date. | Open a pull request that regenerates it; the Validate workflow names the files. |
-| `Publish target '...' is not implemented yet` | `publish.target` names a planned target. | Set `publish.target` to `pages` (section 4). |
+| `Publish target '...' is not implemented yet` | `publish.target` names a planned target. | Set `publish.target` to `pages` or `dist-repo` (section 4). |
+| `Publish target 'dist-repo' needs publish.repository ...` | `publish.repository` or `publish.branch` is missing. | Section 4, step 2. |
+| `The GHTOKENWORKFLOW secret is needed to push to the dist repository ...` or `... could not be used for the dist repository ...` | `dist-repo` without the secret, or a GitHub App that is not installed on the dist repository. If the secret is set, your `Publish.yaml` is older than `dist-repo` and does not pass it yet. | Section 4, step 3, and [ghtokenworkflow.md](ghtokenworkflow.md). With the secret set, run **Update Rulebook System Files** first. |
+| `git push <branch> failed` | The token cannot write to the dist repository, the repository does not exist, or branch protection refused the push. | Give the token Contents read and write on the dist repository; do not protect its branch. |
 | Failure `site`, or a warning about `site/hugo.yaml` or the matrix marker | The dashboard site could not be built, or is built from changed files. | [dashboard.md](dashboard.md) section 7. |
 | `... is missing`, `... serves a different body`, `... answers with a redirect` | After the deploy, a URL did not serve the committed file. | Check `baseUrl` (a redirect means it is not the final address; or leave it empty so Publish takes the address of the Pages site), then run Publish again. |
 
 ## 4. Other hosts
 
-The settings already accept three more `publish.target` values. They are planned, not available: Publish fails with a link to the issue when one is selected.
-
 | Target | Endpoints served from | Status |
 |---|---|---|
-| `dist-repo` | A separate public repository, through `raw.githubusercontent.com`. Intended to let the rulebook repository stay private on any plan. | Planned, [rulebook-engine#55](https://github.com/ALCops/rulebook-engine/issues/55) |
+| `dist-repo` | A separate public repository, through `raw.githubusercontent.com`, so the rulebook repository can stay private on any plan. | Available (below) |
 | `azure-blob` | Azure Blob Storage, after an OIDC login from the workflow. | Planned, [rulebook-engine#56](https://github.com/ALCops/rulebook-engine/issues/56) |
-| `gist` | A GitHub gist. Needs a decision on the URL scheme first, because a gist has no folders. | Planned, [rulebook-engine#57](https://github.com/ALCops/rulebook-engine/issues/57) |
+| `gist` | Nothing: a gist has no folders, so the target was never implemented. | Deprecated until 2027-06-30 ([deprecations.md](deprecations.md)); use `pages` or `dist-repo` |
+
+A planned target fails Publish with a link to its issue; `gist` fails with a link to its decision, and Validate warns about it and about a `gistId` until the date.
+
+### A separate public repository (`dist-repo`)
+
+Publish pushes the same files as for Pages to a second repository, and your AL projects fetch them from `https://raw.githubusercontent.com/<owner>/<dist>/<branch>/`. Your rulebook repository can then stay private on GitHub Free; only the dist repository is public.
+
+1. **Create the dist repository**, public, for example `contoso/rulebook-dist`. It can be empty. Keep nothing else in it: every run replaces its whole content, a README included, so an endpoint you remove disappears from it on the next run.
+2. **Settings.** In `.github/Rulebook-Settings.json` set `"publish": { "target": "dist-repo", "repository": "contoso/rulebook-dist", "branch": "main" }` and leave `baseUrl` empty: Publish then uses `https://raw.githubusercontent.com/contoso/rulebook-dist/main` as `<baseUrl>`.
+3. **The write token.** The workflow token cannot push to another repository, so Publish pushes with the `GHTOKENWORKFLOW` secret you already use for the update ([ghtokenworkflow.md](ghtokenworkflow.md)): install its GitHub App on the dist repository too, or give the personal access token Contents read and write on it. A `Publish.yaml` from before `dist-repo` does not pass the secret yet: run **Update Rulebook System Files** first.
+4. **Run Publish.** GitHub Pages does not have to be turned on. Publish makes one commit in the dist repository when something changed, then checks every URL, for up to 6 minutes: `raw.githubusercontent.com` caches a file for 5 minutes, so a changed or removed file can keep its old content for that long. The index page is at `<baseUrl>/index.html`; `<baseUrl>/` itself answers `404` on this host. Running Publish again on the same commit, with the same engine version and the same inputs of the Publish action, changes nothing and makes no commit: `rulebook.json` records the time of the commit it was published from, not of the run. After a new commit in your rulebook repository the next run does make one.
+
+The dist repository must not be your rulebook repository: every run replaces its whole content, so Publish refuses it.
+
+What you give up: the dashboard. `raw.githubusercontent.com` serves HTML as plain text, so Publish ignores `site.enabled` with a warning and publishes the plain index page, which a browser shows as source. The endpoints, the skeletons, `rulebook.json` and the init script work as on Pages.

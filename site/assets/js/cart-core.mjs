@@ -20,6 +20,11 @@ export function storageKey(repository) {
   return 'rulebook-cart:' + (repository || '');
 }
 
+// Where the last submission is kept for Restore, in sessionStorage: the cart key's counterpart (#167).
+export function submissionKey(repository) {
+  return 'rulebook-cart-submitted:' + (repository || '');
+}
+
 export function emptyCart() {
   return { version: 1, note: '', changes: [] };
 }
@@ -72,6 +77,20 @@ export function sanitize(value) {
     changes.push(item);
   }
   return { version: 1, note: typeof value.note === 'string' ? value.note : '', changes };
+}
+
+// The cart of a page the browser restores as it was left (Back, #166): the one in storage when another page changed it,
+// else the very cart given, so the caller can tell that nothing changed. saved says whether the last write of this
+// page reached the storage; when it did not, or when the stored text is no JSON, memory is the better copy.
+export function restoredCart(cart, text, saved) {
+  if (!saved) return cart;
+  let stored;
+  try {
+    stored = sanitize(JSON.parse(text || 'null'));
+  } catch (error) {
+    return cart;
+  }
+  return JSON.stringify(stored) === JSON.stringify(sanitize(cart)) ? cart : stored;
 }
 
 function sameList(a, b) {
@@ -153,6 +172,12 @@ export function removeChange(cart, i) {
 
 export function clearCart() {
   return emptyCart();
+}
+
+// The ids of the rules with a change in the cart, each once, in the order of the changes: what the "in cart" marker of
+// the matrix follows (#166). Any op counts, on any level or stage.
+export function cartRuleIds(cart) {
+  return [...new Set(((cart && cart.changes) || []).map((change) => change.id))];
 }
 
 // The position in data.overrides of the entry a remove names: same id, same levels, same stages; -1 when none.
@@ -298,6 +323,33 @@ export function withoutChanges(cart, indices) {
   const next = copyCart(cart);
   const drop = new Set(indices);
   next.changes = next.changes.filter((change, index) => !drop.has(index));
+  return next;
+}
+
+// The form of the changes at these positions has opened (#167): cart is what stays, submission the copy Restore takes
+// back, a cart of its own with the note. When every change went, the note goes with them; when some stay (too large
+// for a link), they keep it. submission is null when nothing opened.
+export function takeSubmitted(cart, indices = cart.changes.map((change, index) => index)) {
+  if (indices.length === 0) return { cart, submission: null };
+  const keep = new Set(indices);
+  const submission = copyCart(cart);
+  submission.changes = submission.changes.filter((change, index) => keep.has(index));
+  const rest = withoutChanges(cart, indices);
+  return { cart: rest.changes.length > 0 ? rest : emptyCart(), submission };
+}
+
+// Puts a submission back into a cart that may have gained changes since: the submitted changes first, in their order,
+// then the newer ones. What the user did last wins: a newer change with the same selection replaces the submitted
+// one in its place, and a note typed since stays.
+export function restoreSubmission(cart, submission) {
+  const next = copyCart(submission);
+  const current = copyCart(cart);
+  for (const change of current.changes) {
+    const at = next.changes.findIndex((existing) => sameSelection(existing, change));
+    if (at >= 0) next.changes[at] = change;
+    else next.changes.push(change);
+  }
+  if (current.note) next.note = current.note;
   return next;
 }
 
